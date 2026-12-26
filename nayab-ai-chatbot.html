@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101827">
+  <title>Nayab AI Assistant</title>
+  <style>
+    :root{color-scheme:dark;--bg:#0b1220;--panel:#111c2e;--line:#26364d;--muted:#9fb0c7;--accent:#62d6b5;--text:#f4f7fb}
+    *{box-sizing:border-box} body{margin:0;min-height:100vh;background:radial-gradient(circle at 15% 5%,#17304a 0,transparent 34%),var(--bg);color:var(--text);font:16px/1.5 system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;display:grid;place-items:center;padding:18px}
+    .app{width:min(760px,100%);height:min(820px,calc(100vh - 36px));min-height:560px;background:rgba(17,28,46,.96);border:1px solid var(--line);border-radius:24px;box-shadow:0 24px 80px #0008;display:flex;flex-direction:column;overflow:hidden}
+    header{padding:22px 24px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:14px}
+    .logo{width:46px;height:46px;border-radius:15px;background:linear-gradient(135deg,#62d6b5,#6ca9ff);display:grid;place-items:center;color:#07131e;font-weight:800;font-size:20px}
+    h1{font-size:19px;margin:0} .sub{color:var(--muted);font-size:13px;margin-top:3px}
+    .status{margin-left:auto;font-size:12px;color:var(--accent);white-space:nowrap}.status:before{content:"";display:inline-block;width:7px;height:7px;background:currentColor;border-radius:50%;margin-right:7px}
+    #messages{padding:24px;overflow:auto;flex:1;display:flex;flex-direction:column;gap:15px}
+    .msg{max-width:85%;padding:13px 16px;border-radius:18px;white-space:pre-wrap;overflow-wrap:anywhere}
+    .bot{align-self:flex-start;background:#1b2a40;border:1px solid #2a3d56;border-bottom-left-radius:5px}
+    .user{align-self:flex-end;background:#176b60;border:1px solid #238777;border-bottom-right-radius:5px}
+    .welcome{color:var(--muted);font-size:14px;text-align:center;margin:auto;max-width:430px}
+    form{padding:18px 20px;border-top:1px solid var(--line);display:flex;gap:10px;background:#0e1828}
+    textarea{resize:none;min-height:48px;max-height:130px;flex:1;border:1px solid #33465f;border-radius:15px;background:#142238;color:var(--text);padding:13px 15px;font:inherit;outline:none}
+    textarea:focus{border-color:var(--accent)} button{border:0;border-radius:14px;background:var(--accent);color:#062019;font-weight:750;padding:0 21px;cursor:pointer}button:disabled{opacity:.5;cursor:not-allowed}
+    .foot{padding:0 20px 13px;color:#8294ab;font-size:11px;text-align:center;background:#0e1828}
+    @media(max-width:520px){body{padding:0}.app{height:100vh;min-height:0;border-radius:0;border:0}header{padding:17px}.status{font-size:0}.status:before{font-size:12px}#messages{padding:17px}.msg{max-width:92%}form{padding:13px}button{padding:0 16px}}
+  </style>
+</head>
+<body>
+  <main class="app">
+    <header>
+      <div class="logo">N</div>
+      <div><h1>Nayab AI Assistant</h1><div class="sub">FoodWaste AI • Ask a question to get started</div></div>
+      <div class="status">Assistant</div>
+    </header>
+    <section id="messages" aria-live="polite">
+      <div class="welcome" id="welcome">Hello! I’m Nayab AI Assistant. Ask me a question about food waste, reducing waste, or anything else related to this project.</div>
+    </section>
+    <form id="chatForm">
+      <textarea id="messageInput" rows="1" placeholder="Type your message..." aria-label="Your message" required></textarea>
+      <button id="sendButton" type="submit">Send</button>
+    </form>
+    <div class="foot">AI responses may need verification. Do not share private or sensitive information.</div>
+  </main>
+<script>
+  // Your n8n Production Webhook URL
+  const WEBHOOK_URL = "https://nayabneuralflow.app.n8n.cloud/webhook/ad4b0083-5487-4cf6-b651-26e8ffb47891";
+
+  const form = document.getElementById("chatForm");
+  const input = document.getElementById("messageInput");
+  const sendButton = document.getElementById("sendButton");
+  const messages = document.getElementById("messages");
+  const welcome = document.getElementById("welcome");
+
+  function addMessage(text, who) {
+    if (welcome) welcome.remove();
+    const bubble = document.createElement("div");
+    bubble.className = "msg " + who;
+    bubble.textContent = text;
+    messages.appendChild(bubble);
+    messages.scrollTop = messages.scrollHeight;
+    return bubble;
+  }
+
+  function getReply(data) {
+    if (typeof data === "string") {
+      try { data = JSON.parse(data); } catch { return data; }
+    }
+    if (Array.isArray(data)) data = data[0] ?? {};
+    if (data && typeof data === "object") {
+      const candidate = data.output ?? data.text ?? data.response ?? data.message ?? data.reply;
+      if (typeof candidate === "string") return candidate;
+      return JSON.stringify(data, null, 2);
+    }
+    return String(data ?? "I received an empty response.");
+  }
+
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const message = input.value.trim();
+    if (!message) return;
+    addMessage(message, "user");
+    input.value = "";
+    sendButton.disabled = true;
+    const waiting = addMessage("Thinking…", "bot");
+
+    try {
+      const response = await fetch(WEBHOOK_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message })
+      });
+      const raw = await response.text();
+      if (!response.ok) throw new Error("Webhook returned HTTP " + response.status + (raw ? ": " + raw.slice(0, 300) : ""));
+      let data = raw;
+      try { data = JSON.parse(raw); } catch {}
+      waiting.textContent = getReply(data);
+    } catch (error) {
+      waiting.textContent = "I couldn't reach the chatbot. Please check that the n8n workflow is Published and that its Webhook allows requests from this website. Details: " + error.message;
+    } finally {
+      sendButton.disabled = false;
+      input.focus();
+      messages.scrollTop = messages.scrollHeight;
+    }
+  });
+
+  input.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      form.requestSubmit();
+    }
+  });
+</script>
+</body>
+</html>
